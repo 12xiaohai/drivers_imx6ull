@@ -1,0 +1,6 @@
+/ {
+	input_dev_demo {
+		compatible = "xiaohai,input_dev_demo";
+		interrupts = <...>;
+	};
+};

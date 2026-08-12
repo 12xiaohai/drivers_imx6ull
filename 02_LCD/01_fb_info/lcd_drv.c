@@ -1,0 +1,102 @@
+#include "linux/sched.h"
+#include "linux/stddef.h"
+#include <asm/div64.h>
+#include <asm/mach/map.h>
+#include <linux/clk.h>
+#include <linux/cpufreq.h>
+#include <linux/delay.h>
+#include <linux/dma-mapping.h>
+#include <linux/err.h>
+#include <linux/errno.h>
+#include <linux/fb.h>
+#include <linux/init.h>
+#include <linux/interrupt.h>
+#include <linux/io.h>
+#include <linux/kernel.h>
+#include <linux/mm.h>
+#include <linux/module.h>
+#include <linux/platform_device.h>
+#include <linux/slab.h>
+#include <linux/string.h>
+
+struct fb_info *my_info;
+dma_addr_t phy_addr;
+
+static struct fb_ops myfb_ops = {
+    .owner = THIS_MODULE,
+    .fb_fillrect = cfb_fillrect,
+    .fb_copyarea = cfb_copyarea,
+    .fb_imageblit = cfb_imageblit,
+};
+
+/* 1. 入口函数 */
+int __init lcd_drv_init(void) {
+  /* 1.1. 分配fb_info */
+  my_info = framebuffer_alloc(0, NULL);
+
+  /* 1.2. 设置fb_info */
+  /* a. 设置可变参数 */
+  my_info->var.xres_virtual = my_info->var.xres =
+      1024; /* 单缓冲模式，虚拟分辨率与物理分辨率相等 */
+  my_info->var.yres_virtual = my_info->var.yres = 600;
+
+  my_info->var.bits_per_pixel = 16; /* rgb 565 */
+
+  my_info->var.red.offset = 11;
+  my_info->var.red.length = 5;
+
+  my_info->var.green.offset = 5;
+  my_info->var.green.length = 6;
+
+  my_info->var.blue.offset = 0;
+  my_info->var.blue.length = 5;
+
+  /* b. 设置固定参数 */
+  strlcpy(my_info->fix.id, "xiaohai-lcd",
+          sizeof(my_info->fix.id)); /* 设置fb的标识字符串 */
+
+  my_info->fix.smem_len = my_info->var.xres * my_info->var.yres *
+                          my_info->var.bits_per_pixel / 8; /* fb的内存总长度 */
+
+  my_info->fix.line_length =
+      my_info->var.xres * my_info->var.bits_per_pixel / 8; /* fb的内存行长度 */
+
+  if (my_info->var.bits_per_pixel == 24) {
+    my_info->fix.smem_len = my_info->var.xres * my_info->var.yres * 4;
+    my_info->fix.line_length = my_info->var.xres * 4;
+  }
+
+  my_info->screen_base = dma_alloc_wc(NULL, my_info->fix.smem_len, &phy_addr,
+                                      GFP_KERNEL); /* fb的虚拟地址 */
+  my_info->fix.smem_start = phy_addr;              /* fb的物理地址 */
+
+  my_info->fix.type = FB_TYPE_PACKED_PIXELS; /* 设置fb内存的像素存储格式 */
+  my_info->fix.visual = FB_VISUAL_TRUECOLOR; /* 设置fb颜色视觉类型 */
+
+  /* c. 设置fbops */
+  my_info->fbops = &myfb_ops;
+
+  /* 1.3. 注册fb_info */
+  register_framebuffer(my_info);
+
+  /* 1.4. 硬件操作 */
+
+  return 0;
+}
+
+/* 2. 出口函数 */
+
+static void __exit lcd_drv_exit(void) {
+  /* 2.1. 注销fb_info */
+  unregister_framebuffer(my_info);
+  /* 2.2. 释放fb_info */
+  framebuffer_release(my_info);
+  /* 2.3. 释放fb虚拟地址 */
+  dma_free_wc(NULL, my_info->fix.smem_len, my_info->screen_base, phy_addr);
+}
+
+module_init(lcd_drv_init);
+module_exit(lcd_drv_exit);
+
+MODULE_AUTHOR("xiaohai");
+MODULE_LICENSE("GPL");
